@@ -13,12 +13,21 @@ import { guildUrl, charSlug } from '../links.js';
 import { guildPage, characterPage, rankMembers } from './guild-pages.js';
 
 const SECURITY_HEADERS = {
-  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src https://cdn.discordapp.com https://render.worldofwarcraft.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; img-src https://cdn.discordapp.com https://render.worldofwarcraft.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
   'X-Frame-Options': 'DENY',
 };
 const GUILD_LIST_TTL = 30_000;
+
+// Makes the guild page's dungeon dropdown switch as soon as it changes.
+// Without it, the form's Show button does the same.
+const DUNGEON_JS = `document.querySelectorAll('form.dpick').forEach((f) => {
+  const b = f.querySelector('.go');
+  if (b) b.hidden = true;
+  f.querySelector('select').addEventListener('change', () => f.submit());
+});
+`;
 
 // Inter, served from the npm package so pages need no outside font host.
 let INTER;
@@ -113,7 +122,7 @@ export function createWebServer({ env, store, bot, pool, oauth, secureCookies = 
     const emojis = bot.classEmojis ? bot.classEmojis() : {};
     const members = server.lastMembers;
     const cache = { 'Cache-Control': 'public, max-age=60' };
-    if (!who) return send(res, 200, guildPage({ server, members, emojis, user, csrf }), cache);
+    if (!who) return send(res, 200, guildPage({ server, members, emojis, user, csrf, dungeon: (url.searchParams.get('d') || '').slice(0, 80) || null }), cache);
     const member = members.find((m) => charSlug(m.name) === who);
     if (!member) return send(res, 404, errorPage(404, 'That character isn\'t in this guild.', user, csrf));
     const path = member.profilePath || characterPath({}, member.name);
@@ -182,6 +191,11 @@ export function createWebServer({ env, store, bot, pool, oauth, secureCookies = 
     if (req.method === 'GET' && path === '/fonts/inter.woff2') {
       res.writeHead(200, { 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
       return res.end(interFont());
+    }
+
+    if (req.method === 'GET' && path === '/js/dungeons.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(DUNGEON_JS);
     }
 
     if (req.method === 'GET' && path === '/healthz') {
